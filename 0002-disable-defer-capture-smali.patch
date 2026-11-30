@@ -1,0 +1,58 @@
+From: chuspita <kosecki99@gmail.com>
+Subject: [PATCH] camera: disable defer capture for immediate gallery visibility (giulia + giuliac)
+
+The oplus camera uses a deferred capture system (defer capture) where:
+1. A quick JPEG is saved immediately after capture
+2. A background defer job (HDR/fusion raw processing) runs
+3. The final MediaStore entry is only promoted after the defer job finishes
+
+This causes the photo to appear in the gallery with a black space/placeholder
+until the HDR/fusion processing completes (several seconds delay).
+
+This patch disables the deferred capture entirely so the photo appears in the
+gallery immediately after capture, without waiting for the background job.
+
+Files to patch (after decompiling OplusCamera.apk with apktool):
+
+1. CaptureProcessor.smali - isCaptureDeferSupport() method
+   Path: smali/com/oplus/camera/module/processor/captureprocessor/CaptureProcessor.smali
+   (Note: class name may be obfuscated in your build; search for "isCaptureDeferSupport")
+
+   Change isCaptureDeferSupport() to return false (0x0):
+
+   BEFORE (approximate):
+       .method public isCaptureDeferSupport()Z
+           .locals 1
+           const/4 v0, 0x1     ; return true
+           return v0
+       .end method
+
+   AFTER:
+       .method public isCaptureDeferSupport()Z
+           .locals 1
+           const/4 v0, 0x0     ; return false (disable defer capture)
+           return v0
+       .end method
+
+2. Alternative: CaptureDeferHelper.smali
+   Path: smali/com/oplus/camera/feature/capture_defer/CaptureDeferHelper.smali
+   Change isSupportDeferJob() or isDeferSupport() to return false.
+
+Properties already applied (in opluscamera.mk for both giulia and giuliac):
+    ro.oplus.camera.defercap.support=1
+    ro.oplus.camera.defercap.all.quick.visible.support=1
+
+Trade-off:
++ Photo appears in gallery immediately after capture (no black space)
+- HDR/fusion post-processing that normally runs in the defer job is skipped
+
+Steps to apply:
+1. Decompile OplusCamera.apk: apktool d -f -o oplus_camera_src OplusCamera.apk
+2. Find CaptureProcessor.smali (search for "isCaptureDeferSupport")
+3. Edit isCaptureDeferSupport() to return const/4 v0, 0x0
+4. Recompile: apktool b -o OplusCamera_modified.apk oplus_camera_src
+5. Sign and install the modified APK
+
+This applies to both giulia and giuliac device trees.
+
+Signed-off-by: chuspita <kosecki99@gmail.com>
